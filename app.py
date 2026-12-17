@@ -12,7 +12,7 @@ import urllib.parse
 import html
 import time
 import unicodedata
-from typing import List, Dict, Optional, Any, Set
+from typing import List, Dict, Optional, Any
 from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager, contextmanager
 
@@ -1129,808 +1129,206 @@ def markdown_to_reportlab_html(text: str) -> str:
     safe = re.sub(r'\*(.*?)\*', r'<i>\1</i>', safe)
     return safe
 
-def generate_exact_2col_pdf_cv(cv_data: dict | str) -> bytes:
-    """
-    Renders an exact 2-column PDF CV matching Raymond_Hartman_CV_PhD_2026_rev2.pdf:
-    - Left Sidebar (32%): Name, Role, Contact, Professional Summary, Core Competencies, Technical Expertise
-    - Right Main (68%): Professional Experience, Education, Certifications, Publications, Conferences, Honors
-    """
-    if isinstance(cv_data, str):
-        try:
-            data = json.loads(cv_data)
-        except Exception:
-            data = parse_markdown_cv_to_dict(cv_data)
-    else:
-        data = cv_data
-
+def generate_pdf_cv(markdown_text: str) -> bytes:
     buffer = io.BytesIO()
-    page_w, page_h = A4
-    margin_x = 24
-    margin_y = 22
-    usable_w = page_w - (2 * margin_x)
-
     doc = SimpleDocTemplate(
         buffer,
         pagesize=A4,
-        leftMargin=margin_x,
-        rightMargin=margin_x,
-        topMargin=margin_y,
-        bottomMargin=margin_y,
+        rightMargin=32, leftMargin=32,
+        topMargin=20, bottomMargin=20  # Tighter margins to maximize vertical canvas
     )
-
+    
+    # Use your original text sanitization
+    cleaned_text = sanitize_cv_text(markdown_text)
+    lines = cleaned_text.split('\n')
+    total_content_lines = len([l for l in lines if l.strip()])
+    
+    # Preserve your exact sparse layout multiplier logic
+    is_sparse = total_content_lines < 110
+    spacing_multiplier = 1.15 if is_sparse else 1.0
+    
     styles = getSampleStyleSheet()
-
-    # Sidebar Color Palette (Adjust hex codes if you want a slightly darker/lighter sidebar)
-    SIDEBAR_BG = colors.HexColor("#F1F5F9")
-    ACCENT_COLOR = colors.HexColor("#0F172A")
-    SUBTITLE_COLOR = colors.HexColor("#0284C7")
-    TEXT_DARK = colors.HexColor("#1E293B")
-    TEXT_MUTED = colors.HexColor("#334155")
-
-    name_style = ParagraphStyle(
-        "CVName", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=14, leading=16.5,
-        textColor=ACCENT_COLOR, spaceAfter=2
+    
+    title_style = ParagraphStyle(
+        'DocTitle',
+        parent=styles['Normal'],
+        fontName='Helvetica-Bold',
+        fontSize=14,
+        leading=16,
+        textColor=colors.HexColor('#0f172a'),
+        spaceAfter=1.5
     )
-    role_style = ParagraphStyle(
-        "CVRole", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=9, leading=11.5,
-        textColor=SUBTITLE_COLOR, spaceAfter=6
-    )
+    
     contact_style = ParagraphStyle(
-        "CVContact", parent=styles["Normal"],
-        fontName="Helvetica", fontSize=7.8, leading=10.5,
-        textColor=TEXT_MUTED, spaceAfter=2
+        'ContactStyle',
+        parent=styles['Normal'],
+        fontName='Helvetica',
+        fontSize=8.5,
+        leading=10,
+        textColor=colors.HexColor('#334155'),
+        spaceAfter=1
     )
-    side_heading = ParagraphStyle(
-        "SideHeading", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=8.5, leading=11,
-        textColor=ACCENT_COLOR, spaceBefore=10, spaceAfter=3
+    
+    subtitle_style = ParagraphStyle(
+        'SubtitleStyle',
+        parent=styles['Normal'],
+        fontName='Helvetica-Bold',
+        fontSize=8.5,
+        leading=11,
+        textColor=colors.HexColor('#0284c7'),
+        spaceBefore=1,
+        spaceAfter=3
     )
-    side_body = ParagraphStyle(
-        "SideBody", parent=styles["Normal"],
-        fontName="Helvetica", fontSize=7.6, leading=10.2,
-        textColor=TEXT_MUTED, spaceAfter=3
+    
+    heading_style = ParagraphStyle(
+        'SectionHeading',
+        parent=styles['Normal'],
+        fontName='Helvetica-Bold',
+        fontSize=10.5,
+        leading=13,
+        textColor=colors.HexColor('#0284c7'),
+        spaceBefore=int(8 * spacing_multiplier),
+        spaceAfter=2,
+        keepWithNext=True
     )
-    side_bullet = ParagraphStyle(
-        "SideBullet", parent=side_body,
-        leftIndent=7, firstLineIndent=-5, spaceAfter=2
-    )
-
-    main_heading = ParagraphStyle(
-        "MainHeading", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=9.5, leading=12,
-        textColor=ACCENT_COLOR, spaceBefore=9, spaceAfter=2
-    )
-    org_style = ParagraphStyle(
-        "OrgStyle", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=8.5, leading=11,
-        textColor=TEXT_DARK, spaceBefore=4, spaceAfter=1
-    )
+    
     job_title_style = ParagraphStyle(
-        "JobTitleStyle", parent=styles["Normal"],
-        fontName="Helvetica-Oblique", fontSize=8.2, leading=10.5,
-        textColor=SUBTITLE_COLOR, spaceAfter=2
+        'JobTitleStyle',
+        parent=styles['Normal'],
+        fontName='Helvetica-Bold',
+        fontSize=8.5,
+        leading=11,
+        textColor=colors.HexColor('#1e293b'),
+        spaceBefore=int(3.5 * spacing_multiplier),
+        spaceAfter=1,
+        keepWithNext=True
     )
-    main_body = ParagraphStyle(
-        "MainBody", parent=styles["Normal"],
-        fontName="Helvetica", fontSize=7.9, leading=10.6,
-        textColor=TEXT_MUTED, spaceAfter=2.5
+    
+    body_style = ParagraphStyle(
+        'BodyTextCustom',
+        parent=styles['Normal'],
+        fontName='Helvetica',
+        fontSize=8.5,
+        leading=11.5,
+        textColor=colors.HexColor('#334155'),
+        spaceAfter=3
     )
-    main_bullet = ParagraphStyle(
-        "MainBullet", parent=main_body,
-        leftIndent=9, firstLineIndent=-6, spaceAfter=2
-    )
-
-    # ---------------- LEFT SIDEBAR FLOWABLES ----------------
-    left_col = []
-    left_col.append(Paragraph(data.get("name", "RAYMOND HARTMAN, PhD").upper(), name_style))
-    left_col.append(Paragraph(data.get("target_role", ""), role_style))
-
-    for contact_line in data.get("contact_lines", []):
-        left_col.append(Paragraph(markdown_to_reportlab_html(contact_line), contact_style))
-
-    # Summary
-    left_col.append(Paragraph("PROFESSIONAL SUMMARY", side_heading))
-    left_col.append(HRFlowable(width="100%", thickness=0.6, color=ACCENT_COLOR, spaceAfter=4))
-    left_col.append(Paragraph(markdown_to_reportlab_html(data.get("summary", "")), side_body))
-
-    # Core Competencies
-    left_col.append(Paragraph("CORE COMPETENCIES", side_heading))
-    left_col.append(HRFlowable(width="100%", thickness=0.6, color=ACCENT_COLOR, spaceAfter=4))
-    for item in data.get("core_competencies", []):
-        left_col.append(Paragraph(f"• {markdown_to_reportlab_html(item)}", side_bullet))
-
-    # Technical Expertise
-    left_col.append(Paragraph("TECHNICAL EXPERTISE", side_heading))
-    left_col.append(HRFlowable(width="100%", thickness=0.6, color=ACCENT_COLOR, spaceAfter=4))
-    for item in data.get("technical_expertise", []):
-        left_col.append(Paragraph(f"• {markdown_to_reportlab_html(item)}", side_bullet))
-
-    # ---------------- RIGHT MAIN COLUMN FLOWABLES ----------------
-    right_col = []
-
-    # Professional Experience
-    right_col.append(Paragraph("PROFESSIONAL EXPERIENCE", main_heading))
-    right_col.append(HRFlowable(width="100%", thickness=0.8, color=SUBTITLE_COLOR, spaceAfter=4))
-    for exp in data.get("experience", []):
-        header_line = f"{exp.get('organization', '')}  |  {exp.get('dates', '')}"
-        right_col.append(Paragraph(markdown_to_reportlab_html(header_line), org_style))
-        right_col.append(Paragraph(markdown_to_reportlab_html(exp.get("role", "")), job_title_style))
-        for b in exp.get("bullets", []):
-            right_col.append(Paragraph(f"• {markdown_to_reportlab_html(b)}", main_bullet))
-
-    # Education
-    right_col.append(Paragraph("EDUCATION", main_heading))
-    right_col.append(HRFlowable(width="100%", thickness=0.8, color=SUBTITLE_COLOR, spaceAfter=4))
-    for edu in data.get("education", []):
-        right_col.append(Paragraph(markdown_to_reportlab_html(edu.get("institution", "")), org_style))
-        for deg in edu.get("degrees", []):
-            right_col.append(Paragraph(markdown_to_reportlab_html(deg), main_body))
-
-    # Certifications
-    if data.get("certifications"):
-        right_col.append(Paragraph("CERTIFICATIONS", main_heading))
-        right_col.append(HRFlowable(width="100%", thickness=0.8, color=SUBTITLE_COLOR, spaceAfter=4))
-        for cert in data.get("certifications", []):
-            right_col.append(Paragraph(markdown_to_reportlab_html(cert), main_body))
-
-    # Publications & Scientific Output
-    if data.get("publications"):
-        right_col.append(Paragraph("PUBLICATIONS & SCIENTIFIC OUTPUT", main_heading))
-        right_col.append(HRFlowable(width="100%", thickness=0.8, color=SUBTITLE_COLOR, spaceAfter=4))
-        for pub in data.get("publications", []):
-            right_col.append(Paragraph(markdown_to_reportlab_html(pub), main_body))
-
-    # Conferences & Presentations
-    if data.get("conferences"):
-        right_col.append(Paragraph("CONFERENCES & PRESENTATIONS", main_heading))
-        right_col.append(HRFlowable(width="100%", thickness=0.8, color=SUBTITLE_COLOR, spaceAfter=4))
-        for conf in data.get("conferences", []):
-            right_col.append(Paragraph(markdown_to_reportlab_html(conf), main_body))
-
-    # Honors & Affiliations
-    if data.get("honors"):
-        right_col.append(Paragraph("HONORS & AFFILIATIONS", main_heading))
-        right_col.append(HRFlowable(width="100%", thickness=0.8, color=SUBTITLE_COLOR, spaceAfter=4))
-        for honor in data.get("honors", []):
-            right_col.append(Paragraph(markdown_to_reportlab_html(honor), main_body))
-
-    # Combine into a 2-column master table (32% Sidebar, 68% Main)
-    col_widths = [usable_w * 0.32, usable_w * 0.68]
-    layout_table = Table([[left_col, right_col]], colWidths=col_widths)
-    layout_table.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("BACKGROUND", (0, 0), (0, 0), SIDEBAR_BG),
-        ("LEFTPADDING", (0, 0), (0, 0), 10),
-        ("RIGHTPADDING", (0, 0), (0, 0), 10),
-        ("TOPPADDING", (0, 0), (0, 0), 10),
-        ("BOTTOMPADDING", (0, 0), (0, 0), 10),
-        ("LEFTPADDING", (1, 0), (1, 0), 14),
-        ("RIGHTPADDING", (1, 0), (1, 0), 4),
-        ("TOPPADDING", (1, 0), (1, 0), 6),
-        ("BOTTOMPADDING", (1, 0), (1, 0), 6),
-    ]))
-
-    doc.build([layout_table])
-    buffer.seek(0)
-    return buffer.getvalue()
-
-def _escape_for_reportlab(text: str) -> str:
-    if not text:
-        return ""
-    cleaned = re.sub(r"\*\*(.*?)\*\*", r"\1", str(text))
-    cleaned = re.sub(r"\*(.*?)\*", r"\1", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return html.escape(cleaned)
-
-
-def _extract_json(raw_text: str) -> Dict[str, Any]:
-    if not raw_text:
-        return {}
-    text = raw_text.strip()
-    if text.startswith("```json"):
-        text = text[7:]
-    elif text.startswith("```"):
-        text = text[3:]
-    if text.endswith("```"):
-        text = text[:-3]
-    text = text.strip()
-    try:
-        parsed = json.loads(text)
-        return parsed if isinstance(parsed, dict) else {}
-    except Exception:
-        start = text.find("{")
-        end = text.rfind("}")
-        if start != -1 and end != -1 and end > start:
-            try:
-                parsed = json.loads(text[start : end + 1])
-                return parsed if isinstance(parsed, dict) else {}
-            except Exception:
-                return {}
-        return {}
-
-
-def _fit_one_page_budget(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Enforces strict field/bullet limits so the two-column A4 CV fits on one page."""
-    out = dict(data)
-    summary = re.sub(r"\s+", " ", str(out.get("summary", ""))).strip()
-    if len(summary) > 380:
-        clipped = summary[:380]
-        sp = clipped.rfind(" ")
-        summary = (clipped[:sp] if sp > 160 else clipped).rstrip(" ,;:-") + "."
-    out["summary"] = summary
-
-    out["contact_lines"] = [str(x).strip() for x in (out.get("contact_lines") or []) if str(x).strip()][:4]
-    out["core_competencies"] = [str(x).strip() for x in (out.get("core_competencies") or []) if str(x).strip()][:6]
-    out["technical_expertise"] = [str(x).strip() for x in (out.get("technical_expertise") or []) if str(x).strip()][:6]
-
-    fitted_exp: List[Dict[str, Any]] = []
-    for exp in (out.get("experience") or [])[:3]:
-        if isinstance(exp, dict):
-            fitted_exp.append(
-                {
-                    "organization": str(exp.get("organization", "")).strip(),
-                    "dates": str(exp.get("dates", "")).strip(),
-                    "role": str(exp.get("role", "")).strip(),
-                    "bullets": [str(b).strip() for b in (exp.get("bullets") or []) if str(b).strip()][:3],
-                }
-            )
-    out["experience"] = fitted_exp
-
-    fitted_edu: List[Dict[str, Any]] = []
-    for edu in (out.get("education") or [])[:2]:
-        if isinstance(edu, dict):
-            fitted_edu.append(
-                {
-                    "institution": str(edu.get("institution", "")).strip(),
-                    "degrees": [str(d).strip() for d in (edu.get("degrees") or []) if str(d).strip()][:2],
-                }
-            )
-    out["education"] = fitted_edu
-
-    out["certifications"] = [str(x).strip() for x in (out.get("certifications") or []) if str(x).strip()][:2]
-    out["publications"] = [str(x).strip() for x in (out.get("publications") or []) if str(x).strip()][:2]
-    out["conferences"] = [str(x).strip() for x in (out.get("conferences") or []) if str(x).strip()][:2]
-    out["honors"] = [str(x).strip() for x in (out.get("honors") or []) if str(x).strip()][:3]
-    return out
-
-async def build_tailored_cv_data(
-    master_cv_text: str,
-    target_role: str,
-    company_name: str = "",
-    job_description: str = "",
-) -> Dict[str, Any]:
-    """Tailors any user's CV into the exact two-column, single-page JSON structure."""
-    if not GROQ_API_KEY:
-        raise RuntimeError("GROQ_API_KEY environment variable is not set.")
-
-    system_prompt = """
-    You are a precision CV tailoring engine. Adapt the candidate's provided Master CV
-    for the target role and job description while using ONLY facts explicitly present in the Master CV.
-    Never invent degrees, metrics, employers, certifications, or skills.
-    Keep wording concise so the entire CV fits comfortably on ONE A4 page.
-
-    Return STRICT JSON ONLY with this exact schema:
-    {
-      "name": "CANDIDATE FULL NAME, CREDENTIAL",
-      "target_role": "Target Role Title",
-      "contact_lines": ["Location", "Phone", "Email", "LinkedIn/URL"],
-      "summary": "Concise 3-4 sentence tailored summary grounded in the Master CV.",
-      "core_competencies": ["Item 1", "Item 2"],
-      "technical_expertise": ["Skill/Tool 1", "Skill/Tool 2"],
-      "experience": [
-        {
-          "organization": "ORGANIZATION NAME",
-          "dates": "MM/YY - MM/YY or Present",
-          "role": "Role Title",
-          "bullets": ["Concise grounded bullet 1", "Concise grounded bullet 2"]
-        }
-      ],
-      "education": [
-        {
-          "institution": "INSTITUTION NAME",
-          "degrees": ["Degree / Qualification | Dates"]
-        }
-      ],
-      "certifications": ["Certification | Year"],
-      "publications": ["Citation or note from Master CV"],
-      "conferences": ["Event / Presentation | Year"],
-      "honors": ["Award / Honor | Year"]
-    }
-    """
-
-    user_prompt = (
-        f"TARGET ROLE: {target_role}\n"
-        f"TARGET COMPANY: {company_name}\n"
-        f"JOB DESCRIPTION:\n{job_description}\n\n"
-        f"MASTER CV:\n{master_cv_text}"
+    
+    bullet_style = ParagraphStyle(
+        'BulletCustom',
+        parent=body_style,
+        leftIndent=10,
+        firstLineIndent=-8,
+        spaceAfter=2.5
     )
 
-    payload = {
-        "model": "openai/gpt-oss-120b",
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        "temperature": 0.2,
-        "max_tokens": 3000,
-    }
-    headers = {
-        "Authorization": f"Bearer {GROQ_API_KEY}",
-        "Content-Type": "application/json",
-    }
-
-    resp = await asyncio.to_thread(
-        requests.post,
-        "https://api.groq.com/openai/v1/chat/completions",
-        json=payload,
-        headers=headers,
-        timeout=30,
-    )
-    resp.raise_for_status()
-    content = resp.json()["choices"][0]["message"]["content"]
-    parsed = _extract_json(content)
-    return _fit_one_page_budget(parsed)
-
-def _parse_markdown_cv_to_dict(markdown_text: str) -> Dict[str, Any]:
-    """Converts a Markdown/plain-text CV into a structured dict without dropping items."""
-    text = (markdown_text or "").strip()
-    if not text:
-        return {}
-
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not lines:
-        return {}
-
-    data: Dict[str, Any] = {
-        "name": lines[0].lstrip("#").strip(),
-        "target_role": "",
-        "contact_lines": [],
-        "summary": "",
-        "core_competencies": [],
-        "technical_expertise": [],
-        "experience": [],
-        "education": [],
-        "certifications": [],
-        "publications": [],
-        "conferences": [],
-        "honors": [],
-    }
-
+    story = []
     current_section = ""
-    current_exp: Optional[Dict[str, Any]] = None
-    summary_parts: List[str] = []
-
-    for idx, line in enumerate(lines[1:], start=1):
-        heading_match = re.match(r"^#{1,4}\s*(.+)$", line)
-        if heading_match:
-            sec_raw = heading_match.group(1).strip().lower()
-            if "summary" in sec_raw or "profile" in sec_raw or "objective" in sec_raw:
-                current_section = "summary"
-            elif "competenc" in sec_raw or "core" in sec_raw or "strength" in sec_raw:
-                current_section = "core_competencies"
-            elif "technical" in sec_raw or "skill" in sec_raw or "tool" in sec_raw:
-                current_section = "technical_expertise"
-            elif "experience" in sec_raw or "employment" in sec_raw or "work" in sec_raw:
-                current_section = "experience"
-            elif "education" in sec_raw or "academic" in sec_raw or "degree" in sec_raw:
-                current_section = "education"
-            elif "certif" in sec_raw or "licen" in sec_raw:
-                current_section = "certifications"
-            elif "publicat" in sec_raw:
-                current_section = "publications"
-            elif "conferen" in sec_raw or "presentat" in sec_raw:
-                current_section = "conferences"
-            elif "honor" in sec_raw or "award" in sec_raw or "affiliat" in sec_raw:
-                current_section = "honors"
-            else:
-                current_section = "other"
+    known_section_headers = [
+        "professional summary", "summary", "core competencies", "competencies",
+        "technical skills", "skills", "professional experience", "experience",
+        "education", "awards & scholarships", "awards", "certifications",
+        "selected publications", "publications", "additional information", 
+        "projects", "languages", "interests", "extracurricular activities"
+    ]
+    
+    header_lines_processed = 0
+    for idx, line in enumerate(lines[:8]):
+        clean_line = line.strip()
+        if not clean_line:
+            header_lines_processed = idx + 1
             continue
+            
+        lower_line = clean_line.lower()
+        if any(h in lower_line for h in known_section_headers):
+            break
+            
+        if idx == 0 or header_lines_processed == 0:
+            story.append(Paragraph(clean_line.replace('# ', '').strip().upper(), title_style))
+            header_lines_processed = idx + 1
+        elif '|' not in clean_line and '@' not in clean_line and len(clean_line.split()) > 3 and header_lines_processed >= 3:
+            story.append(Paragraph(markdown_to_reportlab_html(clean_line), subtitle_style))
+            header_lines_processed = idx + 1
+        else:
+            story.append(Paragraph(markdown_to_reportlab_html(clean_line), contact_style))
+            header_lines_processed = idx + 1
 
-        is_bullet = bool(re.match(r"^[-*•]\s+", line))
-        clean_item = re.sub(r"^[-*•]\s+", "", line).strip()
+    story.append(Spacer(1, 1))
 
-        if not current_section and idx <= 6:
-            if not data["target_role"] and not is_bullet and ("@" not in line) and ("http" not in line.lower()):
-                data["target_role"] = clean_item
-            else:
-                data["contact_lines"].append(clean_item)
+    for line in lines[header_lines_processed:]:
+        raw_line = line
+        line = line.strip()
+        if not line:
             continue
-
-        if current_section == "summary":
-            summary_parts.append(clean_item)
-        elif current_section == "core_competencies":
-            if clean_item:
-                data["core_competencies"].append(clean_item)
-        elif current_section == "technical_expertise":
-            if clean_item:
-                data["technical_expertise"].append(clean_item)
-        elif current_section == "experience":
-            if not is_bullet and ("|" in clean_item or re.search(r"\b(19|20)\d{2}\b", clean_item)):
-                parts = [p.strip() for p in clean_item.split("|")]
-                current_exp = {
-                    "organization": parts[0] if parts else clean_item,
-                    "dates": parts[1] if len(parts) > 1 else "",
-                    "role": parts[2] if len(parts) > 2 else "",
-                    "bullets": [],
-                }
-                data["experience"].append(current_exp)
-            else:
-                if current_exp is None:
-                    current_exp = {
-                        "organization": "Experience",
-                        "dates": "",
-                        "role": "",
-                        "bullets": [],
-                    }
-                    data["experience"].append(current_exp)
-                if not current_exp["role"] and not is_bullet and len(clean_item) < 90:
-                    current_exp["role"] = clean_item
-                else:
-                    current_exp["bullets"].append(clean_item)
-        elif current_section == "education":
-            data["education"].append({
-                "institution": clean_item,
-                "degrees": [],
-            })
-        elif current_section == "certifications":
-            data["certifications"].append(clean_item)
-        elif current_section == "publications":
-            data["publications"].append(clean_item)
-        elif current_section == "conferences":
-            data["conferences"].append(clean_item)
-        elif current_section == "honors":
-            data["honors"].append(clean_item)
-
-    if summary_parts:
-        data["summary"] = " ".join(summary_parts)
-
-    return data
-
-def _parse_markdown_cv_to_dict(markdown_text: str) -> Dict[str, Any]:
-    """Converts a Markdown/plain-text CV into a structured dict without dropping items."""
-    text = (markdown_text or "").strip()
-    if not text:
-        return {}
-
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not lines:
-        return {}
-
-    data: Dict[str, Any] = {
-        "name": lines[0].lstrip("#").strip(),
-        "target_role": "",
-        "contact_lines": [],
-        "summary": "",
-        "core_competencies": [],
-        "technical_expertise": [],
-        "experience": [],
-        "education": [],
-        "certifications": [],
-        "publications": [],
-        "conferences": [],
-        "honors": [],
-    }
-
-    current_section = ""
-    current_exp: Optional[Dict[str, Any]] = None
-    summary_parts: List[str] = []
-
-    for idx, line in enumerate(lines[1:], start=1):
-        heading_match = re.match(r"^#{1,4}\s*(.+)$", line)
-        if heading_match:
-            sec_raw = heading_match.group(1).strip().lower()
-            if "summary" in sec_raw or "profile" in sec_raw or "objective" in sec_raw:
-                current_section = "summary"
-            elif "competenc" in sec_raw or "core" in sec_raw or "strength" in sec_raw:
-                current_section = "core_competencies"
-            elif "technical" in sec_raw or "skill" in sec_raw or "tool" in sec_raw:
-                current_section = "technical_expertise"
-            elif "experience" in sec_raw or "employment" in sec_raw or "work" in sec_raw:
-                current_section = "experience"
-            elif "education" in sec_raw or "academic" in sec_raw or "degree" in sec_raw:
-                current_section = "education"
-            elif "certif" in sec_raw or "licen" in sec_raw:
-                current_section = "certifications"
-            elif "publicat" in sec_raw:
-                current_section = "publications"
-            elif "conferen" in sec_raw or "presentat" in sec_raw:
-                current_section = "conferences"
-            elif "honor" in sec_raw or "award" in sec_raw or "affiliat" in sec_raw:
-                current_section = "honors"
-            else:
-                current_section = "other"
+            
+        clean_check = re.sub(r'[\#\*\_\`\-\•\s]+', ' ', line).strip().lower()
+        is_section_header = False
+        section_title_text = ""
+        
+        if raw_line.startswith('##') or clean_check in known_section_headers:
+            is_section_header = True
+            section_title_text = re.sub(r'^[\#\*\_\`\-\•\s]+', '', raw_line).replace('*', '').strip()
+        
+        if is_section_header:
+            current_section = section_title_text.lower()
+            story.append(Paragraph(section_title_text.upper(), heading_style))
+            story.append(HRFlowable(
+                width="100%", 
+                thickness=0.5, 
+                color=colors.HexColor('#0284c7'), 
+                spaceBefore=0.5, 
+                spaceAfter=2
+            ))
             continue
+            
+        cleaned_line = markdown_to_reportlab_html(raw_line)
+        cleaned_line = cleaned_line.replace('*', '').replace('"', '').strip()
+        
+        # Check if the single line contains a date pattern (e.g., 2020 - Present, 2021 - 2024)
+        date_pattern = r'(20\d{2}|19\d{2})\s*[\–\-\—]\s*(Present|Current|20\d{2}|19\d{2})'
+        has_date = bool(re.search(date_pattern, raw_line, re.IGNORECASE))
 
-        is_bullet = bool(re.match(r"^[-*•]\s+", line))
-        clean_item = re.sub(r"^[-*•]\s+", "", line).strip()
+        # If it's in the experience section and has a date, it's a single-line job header!
+        if has_date and current_section in ["professional experience", "experience"]:
+            title_text = re.sub(r'^[\-\*\•\s]+', '', cleaned_line).strip()
+            story.append(Paragraph(title_text, job_title_style))
+            
+        elif any(sec in current_section for sec in ["core competencies"]):
+            bullet_cleaned = re.sub(r'^[\-\*\•\d\.\s]+\s*', '', cleaned_line).strip()
+            if bullet_cleaned:
+                story.append(Paragraph(f"• {bullet_cleaned}", bullet_style))
+            
+        elif any(p in current_section for p in ["publication", "selected publications", "publications"]):
+            pub_text = re.sub(r'^[\-\*\•]\s*', '', cleaned_line)
+            story.append(Paragraph(pub_text, body_style))
+            story.append(Spacer(1, 2))
+            
+        elif any(sec in current_section for sec in ["education"]):
+            edu_text = re.sub(r'^[\-\*\•]\s*', '', cleaned_line).strip()
+            story.append(Paragraph(edu_text, body_style))
 
-        if not current_section and idx <= 6:
-            if not data["target_role"] and not is_bullet and ("@" not in line) and ("http" not in line.lower()):
-                data["target_role"] = clean_item
-            else:
-                data["contact_lines"].append(clean_item)
-            continue
+        elif any(sec in current_section for sec in ["awards & scholarships", "awards"]):
+            bullet_cleaned = re.sub(r'^[\-\*\•\d\.\s]+\s*', '', cleaned_line).strip()
+            if bullet_cleaned:
+                story.append(Paragraph(f"• {bullet_cleaned}", bullet_style))
+            
+        elif any(sec in current_section for sec in ["technical skills", "skills"]):
+            skill_cleaned = re.sub(r'^[\-\*\•]\s*', '', cleaned_line).strip()
+            if skill_cleaned:
+                story.append(Paragraph(f"• {skill_cleaned}", bullet_style))
+            
+        elif current_section in ["professional experience", "experience"]:
+            # Any non-date line under experience is automatically treated as a clean bullet point
+            bullet_cleaned = re.sub(r'^[\-\*\•\s]+', '', cleaned_line).strip()
+            if bullet_cleaned:
+                story.append(Paragraph(f"• {bullet_cleaned}", bullet_style))
+                
+        else:
+            bullet_cleaned = re.sub(r'^[\-\*\•\s]+', '', cleaned_line).strip()
+            if bullet_cleaned:
+                story.append(Paragraph(bullet_cleaned, body_style))
 
-        if current_section == "summary":
-            summary_parts.append(clean_item)
-        elif current_section == "core_competencies":
-            if clean_item:
-                data["core_competencies"].append(clean_item)
-        elif current_section == "technical_expertise":
-            if clean_item:
-                data["technical_expertise"].append(clean_item)
-        elif current_section == "experience":
-            if not is_bullet and ("|" in clean_item or re.search(r"\b(19|20)\d{2}\b", clean_item)):
-                parts = [p.strip() for p in clean_item.split("|")]
-                current_exp = {
-                    "organization": parts[0] if parts else clean_item,
-                    "dates": parts[1] if len(parts) > 1 else "",
-                    "role": parts[2] if len(parts) > 2 else "",
-                    "bullets": [],
-                }
-                data["experience"].append(current_exp)
-            else:
-                if current_exp is None:
-                    current_exp = {
-                        "organization": "Experience",
-                        "dates": "",
-                        "role": "",
-                        "bullets": [],
-                    }
-                    data["experience"].append(current_exp)
-                if not current_exp["role"] and not is_bullet and len(clean_item) < 90:
-                    current_exp["role"] = clean_item
-                else:
-                    current_exp["bullets"].append(clean_item)
-        elif current_section == "education":
-            data["education"].append({
-                "institution": clean_item,
-                "degrees": [],
-            })
-        elif current_section == "certifications":
-            data["certifications"].append(clean_item)
-        elif current_section == "publications":
-            data["publications"].append(clean_item)
-        elif current_section == "conferences":
-            data["conferences"].append(clean_item)
-        elif current_section == "honors":
-            data["honors"].append(clean_item)
-
-    if summary_parts:
-        data["summary"] = " ".join(summary_parts)
-
-    return data
-
-
-def generate_one_page_cv_pdf(cv_data: Dict[str, Any] | str) -> bytes:
-    """Renders a full two-column CV PDF without clipping or fixed-row LayoutError."""
-    if isinstance(cv_data, dict):
-        data = dict(cv_data)
-    elif isinstance(cv_data, str):
-        stripped = cv_data.strip()
-        if not stripped:
-            raise HTTPException(status_code=400, detail="CV content is empty.")
-        try:
-            parsed = json.loads(stripped)
-            data = parsed if isinstance(parsed, dict) else _parse_markdown_cv_to_dict(stripped)
-        except json.JSONDecodeError:
-            data = _parse_markdown_cv_to_dict(stripped)
-    else:
-        data = {}
-
-    buffer = io.BytesIO()
-    page_w, _ = A4
-    margin_x = 18
-    margin_y = 16
-    usable_w = page_w - (2 * margin_x)
-
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        leftMargin=margin_x,
-        rightMargin=margin_x,
-        topMargin=margin_y,
-        bottomMargin=margin_y,
-    )
-
-    styles = getSampleStyleSheet()
-
-    sidebar_bg = colors.HexColor("#F1F5F9")
-    navy = colors.HexColor("#0F172A")
-    accent = colors.HexColor("#0284C7")
-    text_dark = colors.HexColor("#1E293B")
-    text_muted = colors.HexColor("#334155")
-
-    name_style = ParagraphStyle(
-        "NameStyle", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=12.5, leading=14.5,
-        textColor=navy, spaceAfter=2,
-    )
-    role_style = ParagraphStyle(
-        "RoleStyle", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=8.2, leading=10.2,
-        textColor=accent, spaceAfter=4,
-    )
-    contact_style = ParagraphStyle(
-        "ContactStyle", parent=styles["Normal"],
-        fontName="Helvetica", fontSize=7.2, leading=9.2,
-        textColor=text_muted, spaceAfter=1.5,
-    )
-    side_hdr = ParagraphStyle(
-        "SideHdr", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=7.8, leading=9.8,
-        textColor=navy, spaceBefore=6, spaceAfter=2,
-    )
-    side_body = ParagraphStyle(
-        "SideBody", parent=styles["Normal"],
-        fontName="Helvetica", fontSize=7.1, leading=9.2,
-        textColor=text_muted, spaceAfter=2,
-    )
-    side_bullet = ParagraphStyle(
-        "SideBullet", parent=side_body,
-        leftIndent=6, firstLineIndent=-5, spaceAfter=1.5,
-    )
-
-    main_hdr = ParagraphStyle(
-        "MainHdr", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=8.8, leading=10.8,
-        textColor=navy, spaceBefore=6, spaceAfter=2,
-    )
-    org_style = ParagraphStyle(
-        "OrgStyle", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=7.8, leading=9.8,
-        textColor=text_dark, spaceBefore=3, spaceAfter=0.5,
-    )
-    sub_role_style = ParagraphStyle(
-        "SubRoleStyle", parent=styles["Normal"],
-        fontName="Helvetica-Oblique", fontSize=7.4, leading=9.2,
-        textColor=accent, spaceAfter=1.5,
-    )
-    main_body = ParagraphStyle(
-        "MainBody", parent=styles["Normal"],
-        fontName="Helvetica", fontSize=7.2, leading=9.2,
-        textColor=text_muted, spaceAfter=1.5,
-    )
-    main_bullet = ParagraphStyle(
-        "MainBullet", parent=main_body,
-        leftIndent=8, firstLineIndent=-6, spaceAfter=1.5,
-    )
-
-    # Build sidebar blocks and main blocks as separate row pairs so pages break cleanly
-    left_blocks: List[List[Any]] = []
-    header_left: List[Any] = []
-    if data.get("name"):
-        header_left.append(Paragraph(_escape_for_reportlab(str(data["name"]).upper()), name_style))
-    if data.get("target_role"):
-        header_left.append(Paragraph(_escape_for_reportlab(data["target_role"]), role_style))
-    for c_line in data.get("contact_lines", []):
-        header_left.append(Paragraph(_escape_for_reportlab(c_line), contact_style))
-    left_blocks.append(header_left)
-
-    if data.get("summary"):
-        left_blocks.append([
-            Paragraph("PROFESSIONAL SUMMARY", side_hdr),
-            HRFlowable(width="100%", thickness=0.5, color=navy, spaceAfter=2),
-            Paragraph(_escape_for_reportlab(data["summary"]), side_body),
-        ])
-
-    if data.get("core_competencies"):
-        comp_flow: List[Any] = [
-            Paragraph("CORE COMPETENCIES", side_hdr),
-            HRFlowable(width="100%", thickness=0.5, color=navy, spaceAfter=2),
-        ]
-        for comp in data["core_competencies"]:
-            comp_flow.append(Paragraph(f"• {_escape_for_reportlab(comp)}", side_bullet))
-        left_blocks.append(comp_flow)
-
-    if data.get("technical_expertise"):
-        skill_flow: List[Any] = [
-            Paragraph("TECHNICAL EXPERTISE", side_hdr),
-            HRFlowable(width="100%", thickness=0.5, color=navy, spaceAfter=2),
-        ]
-        for skill in data["technical_expertise"]:
-            skill_flow.append(Paragraph(f"• {_escape_for_reportlab(skill)}", side_bullet))
-        left_blocks.append(skill_flow)
-
-    right_blocks: List[List[Any]] = []
-
-    if data.get("experience"):
-        exp_flow: List[Any] = [
-            Paragraph("PROFESSIONAL EXPERIENCE", main_hdr),
-            HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2),
-        ]
-        for exp in data["experience"]:
-            org = _escape_for_reportlab(exp.get("organization", ""))
-            dates = _escape_for_reportlab(exp.get("dates", ""))
-            header_txt = f"{org}  |  {dates}" if dates else org
-            if header_txt:
-                exp_flow.append(Paragraph(header_txt, org_style))
-            if exp.get("role"):
-                exp_flow.append(Paragraph(_escape_for_reportlab(exp["role"]), sub_role_style))
-            for b in exp.get("bullets", []):
-                exp_flow.append(Paragraph(f"• {_escape_for_reportlab(b)}", main_bullet))
-        right_blocks.append(exp_flow)
-
-    if data.get("education"):
-        edu_flow: List[Any] = [
-            Paragraph("EDUCATION", main_hdr),
-            HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2),
-        ]
-        for edu in data["education"]:
-            if edu.get("institution"):
-                edu_flow.append(Paragraph(_escape_for_reportlab(edu["institution"]), org_style))
-            for deg in edu.get("degrees", []):
-                edu_flow.append(Paragraph(_escape_for_reportlab(deg), main_body))
-        right_blocks.append(edu_flow)
-
-    if data.get("certifications"):
-        cert_flow: List[Any] = [
-            Paragraph("CERTIFICATIONS", main_hdr),
-            HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2),
-        ]
-        for cert in data["certifications"]:
-            cert_flow.append(Paragraph(_escape_for_reportlab(cert), main_body))
-        right_blocks.append(cert_flow)
-
-    if data.get("publications"):
-        pub_flow: List[Any] = [
-            Paragraph("PUBLICATIONS & SCIENTIFIC OUTPUT", main_hdr),
-            HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2),
-        ]
-        for pub in data["publications"]:
-            pub_flow.append(Paragraph(_escape_for_reportlab(pub), main_body))
-        right_blocks.append(pub_flow)
-
-    if data.get("conferences"):
-        conf_flow: List[Any] = [
-            Paragraph("CONFERENCES & PRESENTATIONS", main_hdr),
-            HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2),
-        ]
-        for conf in data["conferences"]:
-            conf_flow.append(Paragraph(_escape_for_reportlab(conf), main_body))
-        right_blocks.append(conf_flow)
-
-    if data.get("honors"):
-        honor_flow: List[Any] = [
-            Paragraph("HONORS & AFFILIATIONS", main_hdr),
-            HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2),
-        ]
-        for honor in data["honors"]:
-            honor_flow.append(Paragraph(_escape_for_reportlab(honor), main_body))
-        right_blocks.append(honor_flow)
-
-    max_rows = max(len(left_blocks), len(right_blocks), 1)
-    table_rows = []
-    for r_idx in range(max_rows):
-        l_cell = left_blocks[r_idx] if r_idx < len(left_blocks) else []
-        r_cell = right_blocks[r_idx] if r_idx < len(right_blocks) else []
-        table_rows.append([l_cell, r_cell])
-
-    table = Table(
-        table_rows,
-        colWidths=[usable_w * 0.31, usable_w * 0.69],
-        repeatRows=0,
-    )
-    table.setStyle(
-        TableStyle(
-            [
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("BACKGROUND", (0, 0), (0, -1), sidebar_bg),
-                ("LEFTPADDING", (0, 0), (0, -1), 7),
-                ("RIGHTPADDING", (0, 0), (0, -1), 7),
-                ("TOPPADDING", (0, 0), (0, -1), 5),
-                ("BOTTOMPADDING", (0, 0), (0, -1), 5),
-                ("LEFTPADDING", (1, 0), (1, -1), 10),
-                ("RIGHTPADDING", (1, 0), (1, -1), 4),
-                ("TOPPADDING", (1, 0), (1, -1), 4),
-                ("BOTTOMPADDING", (1, 0), (1, -1), 4),
-            ]
-        )
-    )
-
-    doc.build([table])
+    doc.build(story)
     buffer.seek(0)
     return buffer.getvalue()
 
@@ -3672,7 +3070,7 @@ async def download_match_pdf(match_id: int, request: Request, auth: dict = Depen
     if not cv_markdown or len(cv_markdown.strip()) < 50:
         raise HTTPException(status_code=400, detail="No tailored CV variant found for this match. Please tailor or refresh the CV first.")
 
-    pdf_bytes = generate_one_page_cv_pdf(cv_markdown)
+    pdf_bytes = generate_pdf_cv(cv_markdown)
     
     return Response(
         content=pdf_bytes,
@@ -3794,7 +3192,8 @@ async def export_pdf_direct(payload: dict, api_key: str = Header(None, alias="x-
     if "COVER" in asset_type or "LETTER" in asset_type:
         pdf_bytes = generate_pdf_cover_letter(cleaned_markdown)
     else:
-        pdf_bytes = generate_one_page_cv_pdf(cleaned_markdown)
+        optimized_markdown = enforce_two_stage_page_budget(cleaned_markdown)
+        pdf_bytes = generate_pdf_cv(optimized_markdown)
     
     # Sanitize job title to prevent latin-1 unicode header crashes
     safe_title = ''.join(c for c in job_title if ord(c) < 256).strip().replace(' ', '_')
