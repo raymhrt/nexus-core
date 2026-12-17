@@ -1352,18 +1352,18 @@ def _extract_json(raw_text: str) -> Dict[str, Any]:
 
 
 def _fit_one_page_budget(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Enforces concise field/bullet limits so the two-column A4 CV stays on a single page."""
+    """Enforces strict field/bullet limits so the two-column A4 CV fits on one page."""
     out = dict(data)
     summary = re.sub(r"\s+", " ", str(out.get("summary", ""))).strip()
-    if len(summary) > 520:
-        clipped = summary[:520]
+    if len(summary) > 380:
+        clipped = summary[:380]
         sp = clipped.rfind(" ")
-        summary = (clipped[:sp] if sp > 200 else clipped).rstrip(" ,;:-") + "."
+        summary = (clipped[:sp] if sp > 160 else clipped).rstrip(" ,;:-") + "."
     out["summary"] = summary
 
-    out["contact_lines"] = [str(x).strip() for x in (out.get("contact_lines") or []) if str(x).strip()][:5]
-    out["core_competencies"] = [str(x).strip() for x in (out.get("core_competencies") or []) if str(x).strip()][:8]
-    out["technical_expertise"] = [str(x).strip() for x in (out.get("technical_expertise") or []) if str(x).strip()][:7]
+    out["contact_lines"] = [str(x).strip() for x in (out.get("contact_lines") or []) if str(x).strip()][:4]
+    out["core_competencies"] = [str(x).strip() for x in (out.get("core_competencies") or []) if str(x).strip()][:6]
+    out["technical_expertise"] = [str(x).strip() for x in (out.get("technical_expertise") or []) if str(x).strip()][:6]
 
     fitted_exp: List[Dict[str, Any]] = []
     for exp in (out.get("experience") or [])[:3]:
@@ -1373,7 +1373,7 @@ def _fit_one_page_budget(data: Dict[str, Any]) -> Dict[str, Any]:
                     "organization": str(exp.get("organization", "")).strip(),
                     "dates": str(exp.get("dates", "")).strip(),
                     "role": str(exp.get("role", "")).strip(),
-                    "bullets": [str(b).strip() for b in (exp.get("bullets") or []) if str(b).strip()][:4],
+                    "bullets": [str(b).strip() for b in (exp.get("bullets") or []) if str(b).strip()][:3],
                 }
             )
     out["experience"] = fitted_exp
@@ -1384,17 +1384,16 @@ def _fit_one_page_budget(data: Dict[str, Any]) -> Dict[str, Any]:
             fitted_edu.append(
                 {
                     "institution": str(edu.get("institution", "")).strip(),
-                    "degrees": [str(d).strip() for d in (edu.get("degrees") or []) if str(d).strip()][:4],
+                    "degrees": [str(d).strip() for d in (edu.get("degrees") or []) if str(d).strip()][:2],
                 }
             )
     out["education"] = fitted_edu
 
-    out["certifications"] = [str(x).strip() for x in (out.get("certifications") or []) if str(x).strip()][:3]
+    out["certifications"] = [str(x).strip() for x in (out.get("certifications") or []) if str(x).strip()][:2]
     out["publications"] = [str(x).strip() for x in (out.get("publications") or []) if str(x).strip()][:2]
-    out["conferences"] = [str(x).strip() for x in (out.get("conferences") or []) if str(x).strip()][:3]
-    out["honors"] = [str(x).strip() for x in (out.get("honors") or []) if str(x).strip()][:5]
+    out["conferences"] = [str(x).strip() for x in (out.get("conferences") or []) if str(x).strip()][:2]
+    out["honors"] = [str(x).strip() for x in (out.get("honors") or []) if str(x).strip()][:3]
     return out
-
 
 async def build_tailored_cv_data(
     master_cv_text: str,
@@ -1591,7 +1590,7 @@ def _parse_markdown_cv_to_dict(markdown_text: str) -> Dict[str, Any]:
     return data
 
 def generate_one_page_cv_pdf(cv_data: Dict[str, Any] | str) -> bytes:
-    """Renders a single-page, two-column A4 CV PDF matching the attached layout."""
+    """Renders a single-page, two-column A4 CV PDF without fixed-row LayoutError."""
     if isinstance(cv_data, dict):
         raw = dict(cv_data)
     elif isinstance(cv_data, str):
@@ -1609,11 +1608,10 @@ def generate_one_page_cv_pdf(cv_data: Dict[str, Any] | str) -> bytes:
     data = _fit_one_page_budget(raw)
 
     buffer = io.BytesIO()
-    page_w, page_h = A4
+    page_w, _ = A4
     margin_x = 18
     margin_y = 16
     usable_w = page_w - (2 * margin_x)
-    usable_h = page_h - (2 * margin_y)
 
     doc = SimpleDocTemplate(
         buffer,
@@ -1634,57 +1632,57 @@ def generate_one_page_cv_pdf(cv_data: Dict[str, Any] | str) -> bytes:
 
     name_style = ParagraphStyle(
         "NameStyle", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=12.5, leading=14.5,
+        fontName="Helvetica-Bold", fontSize=12.0, leading=14.0,
         textColor=navy, spaceAfter=1.5,
     )
     role_style = ParagraphStyle(
         "RoleStyle", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=8.2, leading=10.2,
-        textColor=accent, spaceAfter=4,
+        fontName="Helvetica-Bold", fontSize=8.0, leading=9.8,
+        textColor=accent, spaceAfter=3,
     )
     contact_style = ParagraphStyle(
         "ContactStyle", parent=styles["Normal"],
-        fontName="Helvetica", fontSize=7.2, leading=9.2,
-        textColor=text_muted, spaceAfter=1.5,
+        fontName="Helvetica", fontSize=7.0, leading=8.8,
+        textColor=text_muted, spaceAfter=1.2,
     )
     side_hdr = ParagraphStyle(
         "SideHdr", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=7.8, leading=9.8,
-        textColor=navy, spaceBefore=7, spaceAfter=2,
+        fontName="Helvetica-Bold", fontSize=7.5, leading=9.2,
+        textColor=navy, spaceBefore=6, spaceAfter=1.5,
     )
     side_body = ParagraphStyle(
         "SideBody", parent=styles["Normal"],
-        fontName="Helvetica", fontSize=7.0, leading=9.0,
-        textColor=text_muted, spaceAfter=2,
+        fontName="Helvetica", fontSize=6.8, leading=8.6,
+        textColor=text_muted, spaceAfter=1.5,
     )
     side_bullet = ParagraphStyle(
         "SideBullet", parent=side_body,
-        leftIndent=6, firstLineIndent=-5, spaceAfter=1.2,
+        leftIndent=6, firstLineIndent=-5, spaceAfter=1.0,
     )
 
     main_hdr = ParagraphStyle(
         "MainHdr", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=8.6, leading=10.6,
-        textColor=navy, spaceBefore=6, spaceAfter=2,
+        fontName="Helvetica-Bold", fontSize=8.4, leading=10.2,
+        textColor=navy, spaceBefore=5, spaceAfter=1.5,
     )
     org_style = ParagraphStyle(
         "OrgStyle", parent=styles["Normal"],
-        fontName="Helvetica-Bold", fontSize=7.8, leading=9.8,
-        textColor=text_dark, spaceBefore=3, spaceAfter=0.5,
+        fontName="Helvetica-Bold", fontSize=7.6, leading=9.4,
+        textColor=text_dark, spaceBefore=2.5, spaceAfter=0.5,
     )
     sub_role_style = ParagraphStyle(
         "SubRoleStyle", parent=styles["Normal"],
-        fontName="Helvetica-Oblique", fontSize=7.4, leading=9.2,
-        textColor=accent, spaceAfter=1.5,
+        fontName="Helvetica-Oblique", fontSize=7.2, leading=8.8,
+        textColor=accent, spaceAfter=1.0,
     )
     main_body = ParagraphStyle(
         "MainBody", parent=styles["Normal"],
-        fontName="Helvetica", fontSize=7.2, leading=9.2,
-        textColor=text_muted, spaceAfter=1.5,
+        fontName="Helvetica", fontSize=7.0, leading=8.8,
+        textColor=text_muted, spaceAfter=1.2,
     )
     main_bullet = ParagraphStyle(
         "MainBullet", parent=main_body,
-        leftIndent=8, firstLineIndent=-6, spaceAfter=1.2,
+        leftIndent=8, firstLineIndent=-6, spaceAfter=1.0,
     )
 
     left_flow: List[Any] = []
@@ -1697,18 +1695,18 @@ def generate_one_page_cv_pdf(cv_data: Dict[str, Any] | str) -> bytes:
 
     if data.get("summary"):
         left_flow.append(Paragraph("PROFESSIONAL SUMMARY", side_hdr))
-        left_flow.append(HRFlowable(width="100%", thickness=0.5, color=navy, spaceAfter=3))
+        left_flow.append(HRFlowable(width="100%", thickness=0.5, color=navy, spaceAfter=2))
         left_flow.append(Paragraph(_escape_for_reportlab(data["summary"]), side_body))
 
     if data.get("core_competencies"):
         left_flow.append(Paragraph("CORE COMPETENCIES", side_hdr))
-        left_flow.append(HRFlowable(width="100%", thickness=0.5, color=navy, spaceAfter=3))
+        left_flow.append(HRFlowable(width="100%", thickness=0.5, color=navy, spaceAfter=2))
         for comp in data["core_competencies"]:
             left_flow.append(Paragraph(f"• {_escape_for_reportlab(comp)}", side_bullet))
 
     if data.get("technical_expertise"):
         left_flow.append(Paragraph("TECHNICAL EXPERTISE", side_hdr))
-        left_flow.append(HRFlowable(width="100%", thickness=0.5, color=navy, spaceAfter=3))
+        left_flow.append(HRFlowable(width="100%", thickness=0.5, color=navy, spaceAfter=2))
         for skill in data["technical_expertise"]:
             left_flow.append(Paragraph(f"• {_escape_for_reportlab(skill)}", side_bullet))
 
@@ -1716,7 +1714,7 @@ def generate_one_page_cv_pdf(cv_data: Dict[str, Any] | str) -> bytes:
 
     if data.get("experience"):
         right_flow.append(Paragraph("PROFESSIONAL EXPERIENCE", main_hdr))
-        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=3))
+        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2))
         for exp in data["experience"]:
             org = _escape_for_reportlab(exp.get("organization", ""))
             dates = _escape_for_reportlab(exp.get("dates", ""))
@@ -1730,7 +1728,7 @@ def generate_one_page_cv_pdf(cv_data: Dict[str, Any] | str) -> bytes:
 
     if data.get("education"):
         right_flow.append(Paragraph("EDUCATION", main_hdr))
-        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=3))
+        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2))
         for edu in data["education"]:
             if edu.get("institution"):
                 right_flow.append(Paragraph(_escape_for_reportlab(edu["institution"]), org_style))
@@ -1739,43 +1737,42 @@ def generate_one_page_cv_pdf(cv_data: Dict[str, Any] | str) -> bytes:
 
     if data.get("certifications"):
         right_flow.append(Paragraph("CERTIFICATIONS", main_hdr))
-        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=3))
+        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2))
         for cert in data["certifications"]:
             right_flow.append(Paragraph(_escape_for_reportlab(cert), main_body))
 
     if data.get("publications"):
         right_flow.append(Paragraph("PUBLICATIONS & SCIENTIFIC OUTPUT", main_hdr))
-        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=3))
+        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2))
         for pub in data["publications"]:
             right_flow.append(Paragraph(_escape_for_reportlab(pub), main_body))
 
     if data.get("conferences"):
         right_flow.append(Paragraph("CONFERENCES & PRESENTATIONS", main_hdr))
-        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=3))
+        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2))
         for conf in data["conferences"]:
             right_flow.append(Paragraph(_escape_for_reportlab(conf), main_body))
 
     if data.get("honors"):
         right_flow.append(Paragraph("HONORS & AFFILIATIONS", main_hdr))
-        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=3))
+        right_flow.append(HRFlowable(width="100%", thickness=0.7, color=accent, spaceAfter=2))
         for honor in data["honors"]:
             right_flow.append(Paragraph(_escape_for_reportlab(honor), main_body))
 
     table = Table(
         [[left_flow, right_flow]],
         colWidths=[usable_w * 0.31, usable_w * 0.69],
-        rowHeights=[usable_h],
     )
     table.setStyle(
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("BACKGROUND", (0, 0), (0, 0), sidebar_bg),
-                ("LEFTPADDING", (0, 0), (0, 0), 8),
-                ("RIGHTPADDING", (0, 0), (0, 0), 8),
-                ("TOPPADDING", (0, 0), (0, 0), 8),
-                ("BOTTOMPADDING", (0, 0), (0, 0), 8),
-                ("LEFTPADDING", (1, 0), (1, 0), 11),
+                ("LEFTPADDING", (0, 0), (0, 0), 7),
+                ("RIGHTPADDING", (0, 0), (0, 0), 7),
+                ("TOPPADDING", (0, 0), (0, 0), 6),
+                ("BOTTOMPADDING", (0, 0), (0, 0), 6),
+                ("LEFTPADDING", (1, 0), (1, 0), 10),
                 ("RIGHTPADDING", (1, 0), (1, 0), 4),
                 ("TOPPADDING", (1, 0), (1, 0), 4),
                 ("BOTTOMPADDING", (1, 0), (1, 0), 4),
