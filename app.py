@@ -1474,10 +1474,138 @@ async def build_tailored_cv_data(
     parsed = _extract_json(content)
     return _fit_one_page_budget(parsed)
 
+def _parse_markdown_cv_to_dict(markdown_text: str) -> Dict[str, Any]:
+    """Converts a Markdown/plain-text CV into the structured dict expected by generate_one_page_cv_pdf."""
+    text = (markdown_text or "").strip()
+    if not text:
+        return {}
+
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return {}
+
+    data: Dict[str, Any] = {
+        "name": lines[0].lstrip("#").strip(),
+        "target_role": "",
+        "contact_lines": [],
+        "summary": "",
+        "core_competencies": [],
+        "technical_expertise": [],
+        "experience": [],
+        "education": [],
+        "certifications": [],
+        "publications": [],
+        "conferences": [],
+        "honors": [],
+    }
+
+    current_section = ""
+    current_exp: Optional[Dict[str, Any]] = None
+    summary_parts: List[str] = []
+
+    for idx, line in enumerate(lines[1:], start=1):
+        heading_match = re.match(r"^#{1,4}\s*(.+)$", line)
+        if heading_match:
+            sec_raw = heading_match.group(1).strip().lower()
+            if "summary" in sec_raw or "profile" in sec_raw or "objective" in sec_raw:
+                current_section = "summary"
+            elif "competenc" in sec_raw or "core" in sec_raw or "strength" in sec_raw:
+                current_section = "core_competencies"
+            elif "technical" in sec_raw or "skill" in sec_raw or "tool" in sec_raw:
+                current_section = "technical_expertise"
+            elif "experience" in sec_raw or "employment" in sec_raw or "work" in sec_raw:
+                current_section = "experience"
+            elif "education" in sec_raw or "academic" in sec_raw or "degree" in sec_raw:
+                current_section = "education"
+            elif "certif" in sec_raw or "licen" in sec_raw:
+                current_section = "certifications"
+            elif "publicat" in sec_raw:
+                current_section = "publications"
+            elif "conferen" in sec_raw or "presentat" in sec_raw:
+                current_section = "conferences"
+            elif "honor" in sec_raw or "award" in sec_raw or "affiliat" in sec_raw:
+                current_section = "honors"
+            else:
+                current_section = "other"
+            continue
+
+        is_bullet = bool(re.match(r"^[-*•]\s+", line))
+        clean_item = re.sub(r"^[-*•]\s+", "", line).strip()
+
+        # Capture header metadata before the first section heading
+        if not current_section and idx <= 5:
+            if not data["target_role"] and not is_bullet and ("@" not in line) and ("http" not in line.lower()):
+                data["target_role"] = clean_item
+            else:
+                data["contact_lines"].append(clean_item)
+            continue
+
+        if current_section == "summary":
+            summary_parts.append(clean_item)
+        elif current_section == "core_competencies":
+            if clean_item:
+                data["core_competencies"].append(clean_item)
+        elif current_section == "technical_expertise":
+            if clean_item:
+                data["technical_expertise"].append(clean_item)
+        elif current_section == "experience":
+            if not is_bullet and ("|" in clean_item or re.search(r"\b(19|20)\d{2}\b", clean_item)):
+                parts = [p.strip() for p in clean_item.split("|")]
+                current_exp = {
+                    "organization": parts[0] if parts else clean_item,
+                    "dates": parts[1] if len(parts) > 1 else "",
+                    "role": parts[2] if len(parts) > 2 else "",
+                    "bullets": [],
+                }
+                data["experience"].append(current_exp)
+            else:
+                if current_exp is None:
+                    current_exp = {
+                        "organization": "Experience",
+                        "dates": "",
+                        "role": "",
+                        "bullets": [],
+                    }
+                    data["experience"].append(current_exp)
+                if not current_exp["role"] and not is_bullet and len(clean_item) < 90:
+                    current_exp["role"] = clean_item
+                else:
+                    current_exp["bullets"].append(clean_item)
+        elif current_section == "education":
+            data["education"].append({
+                "institution": clean_item,
+                "degrees": [],
+            })
+        elif current_section == "certifications":
+            data["certifications"].append(clean_item)
+        elif current_section == "publications":
+            data["publications"].append(clean_item)
+        elif current_section == "conferences":
+            data["conferences"].append(clean_item)
+        elif current_section == "honors":
+            data["honors"].append(clean_item)
+
+    if summary_parts:
+        data["summary"] = " ".join(summary_parts)
+
+    return data
 
 def generate_one_page_cv_pdf(cv_data: Dict[str, Any] | str) -> bytes:
     """Renders a single-page, two-column A4 CV PDF matching the attached layout."""
-    raw = json.loads(cv_data) if isinstance(cv_data, str) else dict(cv_data)
+    if isinstance(cv_data, dict):
+        raw = dict(cv_data)
+    elif isinstance(cv_data, str):
+        stripped = cv_data.strip()
+        if not stripped:
+            raise HTTPException(status_code=400, detail="CV content is empty.")
+        try:
+            parsed = json.loads(stripped)
+            raw = parsed if isinstance(parsed, dict) else _parse_markdown_cv_to_dict(stripped)
+        except json.JSONDecodeError:
+            raw = _parse_markdown_cv_to_dict(stripped)
+    else:
+        raw = {}
+
     data = _fit_one_page_budget(raw)
 
     buffer = io.BytesIO()
